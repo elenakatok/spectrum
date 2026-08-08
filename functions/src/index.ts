@@ -29,6 +29,7 @@ import { makeExecuteDeal, makeExecuteSwap, makeSettleAuction } from './ledger'
 import { makeCreateAuction, makePlaceBid, makeGetAuctionState, settleAuctionTask } from './auctionLifecycle'
 import { makeGetTeamState, makeGetTeamHistory, makeGetTeamsDirectory } from './studentReads'
 import { makeGetLeaderboard, makeGetTransactionGraph, makeGetMarketReport } from './instructorReads'
+import { buildStamp } from './buildInfo'
 
 admin.initializeApp()
 
@@ -124,7 +125,7 @@ export const health = onRequest((req, res) => {
     res.set('Vary', 'Origin')
   }
   if (req.method === 'OPTIONS') { res.status(204).send(''); return }
-  res.json({ ok: true, game: 'spectrum' })
+  res.json({ ok: true, game: 'spectrum', build: buildStamp() })
 })
 
 // Emulator-only dev seed functions — onRequest, not game endpoints.
