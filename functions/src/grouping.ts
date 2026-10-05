@@ -110,16 +110,15 @@ export function makeGroupParticipants(def: GameDefinition) {
         }
       }
 
-      // Eligible: attended + trader + present in RTDB (same predicate as the shared matcher).
-      const [presenceSnap, participantsSnap] = await Promise.all([
-        admin.database().ref(`presence/${gameInstanceId}`).once('value'),
-        instanceRef.collection('participants').get(),
-      ])
-      const present = new Set<string>(Object.keys((presenceSnap.val() ?? {}) as object))
+      // Eligible: entered the attendance code + trader. A live RTDB connection is NOT
+      // required (Elena, 2026-10-05: "entered the code = matched") — the same rule the
+      // shared matcher applies from game-server 0.30.0. A phone mid-reload at the click
+      // must not leave a confirmed student out of every team.
+      const participantsSnap = await instanceRef.collection('participants').get()
       const eligible = participantsSnap.docs
         .filter((d) => {
           const v = d.data()
-          return v['attendance_confirmed_at'] != null && v['role'] === TRADER_ROLE && present.has(d.id)
+          return v['attendance_confirmed_at'] != null && v['role'] === TRADER_ROLE
         })
         .map((d) => d.id)
         .sort() // deterministic partition
@@ -127,7 +126,7 @@ export function makeGroupParticipants(def: GameDefinition) {
       if (eligible.length < N) {
         throw new HttpsError(
           'failed-precondition',
-          `Need at least ${N} present students to form ${N} teams (have ${eligible.length}).`,
+          `Need at least ${N} students who have entered the code to form ${N} teams (have ${eligible.length}).`,
         )
       }
 
