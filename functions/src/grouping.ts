@@ -29,6 +29,7 @@ import * as admin from 'firebase-admin'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { extractInstructorGameId } from '@mygames/game-server'
 import type { GameDefinition } from '@mygames/game-server'
+import { settleAllEnded } from './ledger'
 import {
   generateTeams,
   assignLicenses,
@@ -322,6 +323,10 @@ export function makeEndMarket(def: GameDefinition) {
     const authHeader = request.rawRequest.headers.authorization as string | undefined
     const gameInstanceId = await extractInstructorGameId(data, isEmulator, authHeader)
 
+    // Settle anything that has already ended BEFORE the market closes, so a straggler
+    // cannot be left 'open' behind a closed market (ledger.settleAllEnded).
+    await settleAllEnded(gameInstanceId).catch(() => { /* logged inside */ })
+
     try {
       const db = admin.firestore()
       const stateRef = db.collection('game_instances').doc(gameInstanceId).collection('market').doc('state')
@@ -377,6 +382,10 @@ export function makeGetMarketState(def: GameDefinition) {
       return { ok: true as const, status: 'setup' as const }
     }
     const s = snap.data() as Record<string, unknown>
+    // SWEEP backstop (ledger.settleAllEnded): every ended-but-open auction settles on this
+    // read, whether or not anyone is looking at that auction. Best-effort — a read must
+    // never fail because a settlement did.
+    await settleAllEnded(gameInstanceId).catch(() => { /* logged inside */ })
     // Resolve-on-read HARD CLOSE (v3 §9.2): once past closes_at, flip 'open' → 'closed' so the
     // dashboard + students' onSnapshot show the closed market. This is cosmetic — the ledger's
     // requireMarketOpen already rejects trades past closes_at regardless of this flip. Idempotent

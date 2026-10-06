@@ -57,9 +57,15 @@ export const settleAuctionTask = onTaskDispatched(
     try {
       await runSettlement(game_instance_id, auction_id)
     } catch (err) {
-      // 'Auction has not ended' (early fire / skew) → rethrow so Cloud Tasks retries.
-      if (err instanceof HttpsError && err.code === 'failed-precondition') throw err
-      if (!(err instanceof HttpsError)) console.error('[settleAuctionTask] error:', err)
+      // A deleted auction is the ONLY thing not worth retrying. Everything else — 'Auction
+      // has not ended' (early fire / skew) AND a lost transaction lock race ("10 ABORTED:
+      // Transaction lock timeout", seen under the shakeout's close burst 2026-10-06) — is
+      // rethrown so Cloud Tasks retries (maxAttempts 5, 5s backoff). Before this, a
+      // non-HttpsError was logged and SWALLOWED, so the primary trigger gave up after one
+      // lost race and the auction stayed 'open' until someone happened to read it.
+      if (err instanceof HttpsError && err.code === 'not-found') return
+      if (!(err instanceof HttpsError)) console.error('[settleAuctionTask] error (will retry):', err)
+      throw err
     }
   },
 )

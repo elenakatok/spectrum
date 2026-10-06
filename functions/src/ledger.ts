@@ -277,6 +277,11 @@ export async function runSettlement(gameInstanceId: string, auctionId: string) {
   const auctionRef = instanceRef.collection('auctions').doc(auctionId)
   const teamMap = await teamGroupMap(instanceRef) // fixed team->group
 
+  // ⚠ maxAttempts raised from the SDK default of 5. Settlement reads the seller's and every
+  // bidder's truth doc — the same docs concurrent deals write — so under a burst (several
+  // auctions ending together while deals fire) a settlement can lose the lock race
+  // repeatedly: "10 ABORTED: Transaction lock timeout" after five tries, seen in the
+  // shakeout suite 2026-10-06. More attempts; the body is idempotent, so retries are free.
   return await db.runTransaction(async (tx) => {
         // ── READS ──
         const auctionSnap = await tx.get(auctionRef)
@@ -385,7 +390,41 @@ export async function runSettlement(gameInstanceId: string, auctionId: string) {
         })
         void bidByTeam
         return { ok: true as const, alreadySettled: false, status: 'settled', winner_team: winnerTeam, clearing_price: price }
-      })
+      }, { maxAttempts: 10 })
+}
+
+/**
+ * SWEEP backstop — settle EVERY ended-but-still-open auction of an instance.
+ *
+ * Why (2026-10-06): the per-auction backstop (settleIfEnded) runs only when someone READS
+ * that auction, and the Cloud Task is one attempt that can lose a lock race. An auction
+ * nobody is looking at could therefore sit 'open' past its end — licenses locked, bidders'
+ * escrow held, the market report wrong. The market state is read by every dashboard and
+ * market room on a timer, so a sweep there resolves any straggler within a poll, whoever
+ * is or is not watching that auction. Sequential on purpose: parallel settlements would
+ * contend with each other.
+ *
+ * Only an equality filter (status == 'open'), so no composite index is needed; the
+ * ends_at test is done here. Best-effort per auction: one failure does not stop the rest.
+ */
+export async function settleAllEnded(gameInstanceId: string): Promise<{ settled: number; failed: number }> {
+  const db = admin.firestore()
+  const nowMs = Timestamp.now().toMillis()
+  const snap = await db.collection('game_instances').doc(gameInstanceId).collection('auctions')
+    .where('status', '==', 'open').get()
+  let settled = 0, failed = 0
+  for (const d of snap.docs) {
+    const endsAtMs = (d.data()['ends_at'] as Timestamp | undefined)?.toMillis?.() ?? Infinity
+    if (endsAtMs > nowMs) continue
+    try {
+      const r = await runSettlement(gameInstanceId, d.id)
+      if (!r.alreadySettled) settled++
+    } catch (err) {
+      failed++
+      if (!(err instanceof HttpsError)) console.error('[settleAllEnded] error:', d.id, err)
+    }
+  }
+  return { settled, failed }
 }
 
 /** onCall wrapper — thin: auth + input, then delegate to the shared runSettlement core. */

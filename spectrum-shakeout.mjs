@@ -258,7 +258,16 @@ async function main() {
     // pre-reconciliation "0 still open" check and exact reconciliation confirm it — just later). A
     // genuinely stuck auction still fails well within 18s; this only removes a load-timing flake.
     let polls = 0
-    for (let i = 0; i < 60; i++) { polls = i + 1; const states = await Promise.all(auctions.map((a) => resolvedOf(a.id))); if (states.every(Boolean)) break; await sleep(300) }
+    // Poll the way a student's market room does: every open auction is READ (getAuctionState)
+    // on each pass, and that read IS the resolve-on-read backstop. A lost lock race on the
+    // Cloud Task is therefore recovered by the next poll, exactly as in a classroom.
+    for (let i = 0; i < 60; i++) {
+      polls = i + 1
+      const states = await Promise.all(auctions.map((a) => resolvedOf(a.id)))
+      if (states.every(Boolean)) break
+      await Promise.all(auctions.filter((_, k) => !states[k]).map((a) => getAuctionState(pidOf(a.seller), a.id)))
+      await sleep(300)
+    }
     const finalStates = await Promise.all(auctions.map(async (a) => strVal((await fsGet(`auctions/${a.id}`))?.fields?.status)))
     log(`WAVE3 poll: ${polls} iters (~${(polls * 0.3).toFixed(1)}s) · statuses ${JSON.stringify(finalStates)}`)
     // Every auction must be resolved exactly once (settled or no_sale), each with ≤1 auction event.
@@ -272,6 +281,28 @@ async function main() {
     assert(oneEventEach, 'WAVE3 · each auction produced AT MOST ONE settlement event (no double-settle under the race)')
   }
   await sweepInvariants('WAVE 3')
+
+  // ══ WAVE 3b — an auction NOBODY reads still settles: the market-state sweep ══
+  banner('WAVE 3b — an ended auction nobody is watching settles on the next market-state read')
+  {
+    const sellerTeam = 13
+    const region = await freeRegionOf(sellerTeam)
+    const made = region ? await createAuction(pidOf(sellerTeam), region, 1, 30) : { ok: false }
+    assert(made.ok, 'WAVE3b · a 12s auction opened')
+    if (made.ok) {
+      const id = made.result.auction_id
+      await placeBid(pidOf(2), id, 55)
+      log('waiting ~13s for it to end, firing NOTHING for it…'); await sleep(13_000)
+      const before = strVal((await fsGet(`auctions/${id}`))?.fields?.status)
+      // No task fired, no read of the auction: a single market-state read must resolve it.
+      await getMarketState()
+      const after = strVal((await fsGet(`auctions/${id}`))?.fields?.status)
+      assert(after === 'settled' || after === 'no_sale', `WAVE3b · unread ended auction resolved by the market-state sweep (${before} → ${after})`)
+      const evs = (await fsList('transactions')).filter((d) => strVal(d.fields.auction_id) === id)
+      assert(evs.length <= 1, 'WAVE3b · at most one settlement event')
+    }
+  }
+  await sweepInvariants('WAVE 3b')
 
   // ══ WAVE 4 — concurrent swaps overlapping with deals (atomicity under contention) ══
   banner('WAVE 4 — concurrent swaps + a swap racing a deal on the same license')
