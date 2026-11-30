@@ -19,8 +19,6 @@ import {
   makeUpdateGameConfig,
   makeGetStudentPrepQuestions,
   makeGetDebriefQuestions,
-  makeSubmitKnowledgeCheck,
-  makeSubmitStaticKnowledgeCheckQuestion,
   makeGetInfoUrls,
 } from '@mygames/game-server'
 import { spectrumGameDef } from './gameDefinition'
@@ -30,6 +28,7 @@ import { makeCreateAuction, makePlaceBid, makeGetAuctionState, settleAuctionTask
 import { makeGetTeamState, makeGetTeamHistory, makeGetTeamsDirectory } from './studentReads'
 import { makeGetLeaderboard, makeGetTransactionGraph, makeGetMarketReport } from './instructorReads'
 import { buildStamp } from './buildInfo'
+import { makeSubmitKnowledgeCheckVisible, makeSubmitStaticKnowledgeCheckQuestionVisible } from './kcVisible'
 
 admin.initializeApp()
 
@@ -107,8 +106,9 @@ export const getGameConfig          = makeGetGameConfig(spectrumGameDef)
 export const updateGameConfig       = makeUpdateGameConfig(spectrumGameDef)
 export const getStudentPrepQuestions            = makeGetStudentPrepQuestions(spectrumGameDef)
 export const getDebriefQuestions                = makeGetDebriefQuestions(spectrumGameDef)
-export const submitKnowledgeCheck               = makeSubmitKnowledgeCheck(spectrumGameDef)
-export const submitStaticKnowledgeCheckQuestion = makeSubmitStaticKnowledgeCheckQuestion(spectrumGameDef)
+// Local graders: a question the instructor hides in Settings leaves the scoring set too (kcVisible.ts).
+export const submitKnowledgeCheck               = makeSubmitKnowledgeCheckVisible(spectrumGameDef)
+export const submitStaticKnowledgeCheckQuestion = makeSubmitStaticKnowledgeCheckQuestionVisible(spectrumGameDef)
 export const getInfoUrls                        = makeGetInfoUrls(spectrumGameDef)
 export { getReportData } from './getReportData'
 export { scoreAndRecord } from './scoreAndRecord'
