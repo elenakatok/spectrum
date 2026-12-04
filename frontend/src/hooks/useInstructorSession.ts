@@ -22,7 +22,7 @@ import { getInstructorSession } from '../api'
 
 export const SETUP_TIMEOUT_MS = 20_000
 export const SETUP_TIMEOUT_MESSAGE =
-  'Sign-in is taking too long. Click Try again. If it still hangs, relaunch Spectrum from the classroom (or try another browser).'
+  'This session has timed out. Close this tab and open Spectrum again from the classroom.'
 
 export type InstructorSession = {
   status: 'loading' | 'ready' | 'error'
@@ -49,7 +49,7 @@ export function useInstructorSession(): InstructorSession {
     // ⏱ HANG GUARD (2026-12-04, Kyle live in class): nothing below had a deadline, so a sign-in
     // step that never settles (a stuck browser auth store, a network that drops the Google auth
     // or functions host) left the page on "Setting up session…" forever. After SETUP_TIMEOUT_MS
-    // we stop waiting and show an error with a way out; a late success still flips to ready.
+    // we stop waiting and show a calm "session timed out" note with the remedy; a late success still flips to ready.
     const timer = setTimeout(() => {
       if (!alive) return
       setError(SETUP_TIMEOUT_MESSAGE)   // only shown while status is 'error'
@@ -75,7 +75,9 @@ export function useInstructorSession(): InstructorSession {
         await signInWithCustomToken(auth, res.customToken)
         if (alive) { setError(undefined); setStatus('ready') }
       } catch (e: unknown) {
-        if (alive) { setStatus('error'); setError(e instanceof Error ? e.message : 'Session failed.') }
+        // An expired/used launch link has the same remedy as a stall — say so plainly.
+        const msg = e instanceof Error ? e.message : ''
+        if (alive) { setStatus('error'); setError(/expired/i.test(msg) ? SETUP_TIMEOUT_MESSAGE : (msg || 'Session failed.')) }
       } finally {
         clearTimeout(timer)
       }

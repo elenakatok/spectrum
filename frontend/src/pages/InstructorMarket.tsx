@@ -12,7 +12,7 @@ import OwnershipBoard from '../market/OwnershipBoard'
 import TransactionGraph from '../market/TransactionGraph'
 import LiveTransactionsTable from '../market/LiveTransactionsTable'
 import RegionGainsTable from '../market/RegionGainsTable'
-import { useInstructorSession } from '../hooks/useInstructorSession'
+import { useInstructorSession, SETUP_TIMEOUT_MESSAGE } from '../hooks/useInstructorSession'
 
 // ── Spectrum Instructor market dashboard (Slice 4) — the projector view (v3 §12). ─────
 // Views behind a nav bar: Team Performance (getLeaderboard), Ownership (the SAME OwnershipBoard
@@ -47,15 +47,9 @@ export default function InstructorMarket() {
     return (
       <main style={shell}>
         <h1 style={{ marginTop: 0 }}>Live market dashboard</h1>
-        <p style={{ color: session === 'error' ? '#b3261e' : colors.textSecondary }}>
+        <p style={{ color: session === 'error' && error !== SETUP_TIMEOUT_MESSAGE ? '#b3261e' : colors.textSecondary }}>
           {session === 'error' ? (error ?? 'Could not open the dashboard.') : 'Setting up session…'}
         </p>
-        {session === 'error' && (
-          <button type="button" data-testid="session-retry" onClick={() => window.location.reload()}
-            style={{ padding: '0.5rem 1rem', fontSize: '0.95rem', cursor: 'pointer' }}>
-            Try again
-          </button>
-        )}
       </main>
     )
   }
