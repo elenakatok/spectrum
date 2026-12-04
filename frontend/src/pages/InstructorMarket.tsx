@@ -50,6 +50,12 @@ export default function InstructorMarket() {
         <p style={{ color: session === 'error' ? '#b3261e' : colors.textSecondary }}>
           {session === 'error' ? (error ?? 'Could not open the dashboard.') : 'Setting up session…'}
         </p>
+        {session === 'error' && (
+          <button type="button" data-testid="session-retry" onClick={() => window.location.reload()}
+            style={{ padding: '0.5rem 1rem', fontSize: '0.95rem', cursor: 'pointer' }}>
+            Try again
+          </button>
+        )}
       </main>
     )
   }

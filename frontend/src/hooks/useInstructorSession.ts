@@ -20,6 +20,10 @@ import { getInstructorSession } from '../api'
 // expired token → the red "jwt expired" page. This is the SAME root cause as the transaction-report
 // failure; Reports.tsx already reuses currentUser this way.
 
+export const SETUP_TIMEOUT_MS = 20_000
+export const SETUP_TIMEOUT_MESSAGE =
+  'Sign-in is taking too long. Click Try again. If it still hangs, relaunch Spectrum from the classroom (or try another browser).'
+
 export type InstructorSession = {
   status: 'loading' | 'ready' | 'error'
   gameInstanceId: string | null
@@ -42,6 +46,16 @@ export function useInstructorSession(): InstructorSession {
       : tokenParam ? ({ token: tokenParam } as const) : null
     if (!args) { setStatus('error'); setError('No launch token found.'); return }
 
+    // ⏱ HANG GUARD (2026-12-04, Kyle live in class): nothing below had a deadline, so a sign-in
+    // step that never settles (a stuck browser auth store, a network that drops the Google auth
+    // or functions host) left the page on "Setting up session…" forever. After SETUP_TIMEOUT_MS
+    // we stop waiting and show an error with a way out; a late success still flips to ready.
+    const timer = setTimeout(() => {
+      if (!alive) return
+      setError(SETUP_TIMEOUT_MESSAGE)   // only shown while status is 'error'
+      setStatus((s) => (s === 'loading' ? 'error' : s))
+    }, SETUP_TIMEOUT_MS)
+
     ;(async () => {
       try {
         // Reuse an already-established instructor session before touching the (expiring) URL token.
@@ -59,12 +73,14 @@ export function useInstructorSession(): InstructorSession {
         if (searchParams.get('_session') === 'tab') await setPersistence(auth, browserSessionPersistence)
         const res = await getInstructorSession(args)
         await signInWithCustomToken(auth, res.customToken)
-        if (alive) setStatus('ready')
+        if (alive) { setError(undefined); setStatus('ready') }
       } catch (e: unknown) {
         if (alive) { setStatus('error'); setError(e instanceof Error ? e.message : 'Session failed.') }
+      } finally {
+        clearTimeout(timer)
       }
     })()
-    return () => { alive = false }
+    return () => { alive = false; clearTimeout(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [devGameInstanceId, tokenParam])
 
